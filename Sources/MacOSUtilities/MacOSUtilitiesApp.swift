@@ -1,18 +1,13 @@
 import SwiftUI
 
-/// Как открыть окно, когда его уже закрыли.
-///
-/// Окно создаёт SwiftUI, и из AppKit нового не попросить. Поэтому окно само,
-/// пока живо, оставляет здесь способ открыть себя заново — им пользуется пункт
-/// «Открыть окно…» в строке меню.
+/// Меню доступно даже при запуске без единого окна. Главное окно создаём
+/// по запросу и держим в одном экземпляре независимо от жизненного цикла View.
 @MainActor
-final class WindowPresenter {
+final class WindowPresenter: NSObject, NSWindowDelegate {
     static let shared = WindowPresenter()
-    var open: (() -> Void)?
+    private(set) var window: NSWindow?
+    let navigation = ToolNavigation()
 
-    /// Показывать ли окно при запуске. Запоминается при выходе: вышли
-    /// с открытым окном — в следующий раз оно откроется, вышли из строки
-    /// меню при закрытом — приложение запустится молча, значком.
     private let key = "showWindowAtLaunch"
 
     var showsWindowAtLaunch: Bool {
@@ -20,62 +15,73 @@ final class WindowPresenter {
     }
 
     func rememberWindowState() {
-        AppDefaults.store.set(!visibleWindows.isEmpty, forKey: key)
+        AppDefaults.store.set(window != nil, forKey: key)
     }
 
-    /// Окно запуска обрабатывается один раз. Опираться на флаг, выставленный
-    /// делегатом приложения, нельзя: SwiftUI показывает окно раньше, чем
-    /// делегат получает applicationDidFinishLaunching.
-    private var handledInitialWindow = false
+    func show(tool: Tool? = nil) {
+        if let tool { navigation.selection = tool }
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        let main = window ?? makeWindow()
+        if NSApp.isHidden { NSApp.unhide(nil) }
+        if main.isMiniaturized { main.deminiaturize(nil) }
+        main.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        trace("показано главное окно")
+    }
+
+    private func makeWindow() -> NSWindow {
+        let host = NSHostingController(rootView: RootView(navigation: navigation))
+        if #available(macOS 14, *) { host.sceneBridgingOptions = [] }
+        let main = NSWindow(contentViewController: host)
+        main.title = "MacOS Utilities"
+        main.identifier = NSUserInterfaceItemIdentifier("main")
+        main.isReleasedWhenClosed = false
+        main.isRestorable = false
+        main.delegate = self
+        main.toolbarStyle = .unified
+        let toolbar = NSToolbar(identifier: "MainToolbar")
+        toolbar.delegate = self
+        main.toolbar = toolbar
+        main.collectionBehavior.insert(.moveToActiveSpace)
+        // 244 pt под боковую панель и 656 под содержимое. Высота — по
+        // самому высокому разделу с запасом на баннер (см. --measure).
+        main.setContentSize(NSSize(width: 900, height: 780))
+        main.center()
+        main.setFrameAutosaveName(AppDefaults.isTestProfile ? "MainWindowTest" : "MainWindow")
+        window = main
+        return main
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing === window else { return }
+        window = nil
+        // Выход из режима обычного приложения — после завершения закрытия.
+        // Если пользователь тут же открыл окно снова, оставляем его в Dock.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.window == nil else { return }
+            NSApp.setActivationPolicy(.accessory)
+            self.trace("главное окно закрыто, осталась строка меню")
+        }
+    }
 
     private func trace(_ text: String) {
         guard AutoSwitcher.tracing else { return }
         FileHandle.standardError.write(Data(("[окно] " + text + "\n").utf8))
     }
+}
 
-    /// Видимые обычные окна приложения. Панели и служебные окна не в счёт.
-    var visibleWindows: [NSWindow] {
-        NSApp.windows.filter { $0.isVisible && $0.canBecomeMain && !($0 is NSPanel) }
+extension WindowPresenter: NSToolbarDelegate {
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        nil // Стандартную кнопку создаёт AppKit.
     }
 
-    /// Показать окно: сначала возвращаем значок в Dock, иначе окно откроется
-    /// без него и приложение останется недоступным для Cmd+Tab.
-    func show() {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        if let window = visibleWindows.first {
-            window.makeKeyAndOrderFront(nil)
-        } else {
-            open?()
-        }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.toggleSidebar]
     }
 
-    /// Прячет окно, открытое SwiftUI при запуске, если в прошлый раз вышли
-    /// с закрытым окном. Вызывается из окна, как только оно появилось.
-    func hideInitialWindowIfNeeded() {
-        guard !handledInitialWindow else { return }
-        handledInitialWindow = true
-        trace("вид появился, показывать окно = \(showsWindowAtLaunch)")
-        guard !showsWindowAtLaunch else { return }
-        // Несколько заходов, а не один: в момент появления вида окно ещё
-        // не числится видимым, а macOS может вернуть его следом сама —
-        // она восстанавливает окна прошлого сеанса.
-        for delay in [0.0, 0.15, 0.5, 1.2] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                MainActor.assumeIsolated {
-                    let targets = NSApp.windows.filter { $0.canBecomeMain && !($0 is NSPanel) }
-                    self.trace("заход +\(delay)с: окон \(targets.count)")
-                    for window in targets { window.close() }
-                }
-            }
-        }
-    }
-
-    /// Спрятать значок из Dock, когда окон не осталось. Приложение продолжает
-    /// работать значком в строке меню.
-    func hideFromDockIfNoWindows() {
-        guard visibleWindows.isEmpty else { return }
-        NSApp.setActivationPolicy(.accessory)
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.toggleSidebar]
     }
 }
 
@@ -85,17 +91,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let menuBar = MenuBarController()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let showsWindow = WindowPresenter.shared.showsWindowAtLaunch
-                          || Snapshot.isRequested || Snapshot.isMeasureRequested
+        let presenter = WindowPresenter.shared
+        let rendering = Snapshot.isRequested || Snapshot.isMeasureRequested
+        let selftest = CommandLine.arguments.contains("--selftest")
+        let showsWindow = !selftest && !rendering && presenter.showsWindowAtLaunch
         NSApp.setActivationPolicy(showsWindow ? .regular : .accessory)
-        if showsWindow { NSApp.activate(ignoringOtherApps: true) }
 
         // Без окон приложение выглядит для системы бездельником, и она вправе
         // снять процесс, чтобы освободить память. Для значка в строке меню это
         // недопустимо: вместе с процессом молча умерло бы автопереключение.
         ProcessInfo.processInfo.disableSuddenTermination()
         ProcessInfo.processInfo.disableAutomaticTermination("значок в строке меню")
-        if !Snapshot.isRequested && !Snapshot.isMeasureRequested {
+        if !rendering && !selftest {
             menuBar.install()
             // Фоновые режимы поднимаются сами: если автопереключение было
             // включено, оно должно работать сразу после входа в систему,
@@ -104,20 +111,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             KeepAwake.shared.bootstrap()
             ClipboardHistory.shared.bootstrap()
 
-            // Закрыли последнее окно — убираем значок из Dock. Уведомление
-            // приходит до того, как окно перестало числиться видимым,
-            // поэтому проверяем следующим тактом.
-            NotificationCenter.default.addObserver(
-                forName: NSWindow.willCloseNotification, object: nil, queue: .main
-            ) { _ in
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated { WindowPresenter.shared.hideFromDockIfNoWindows() }
-                }
-            }
+            if showsWindow { presenter.show() }
         }
         if Snapshot.isRequested { Snapshot.run() }
         if Snapshot.isMeasureRequested { Snapshot.measure() }
-        if CommandLine.arguments.contains("--selftest") {
+        if selftest {
             exit(AutoSwitcher.selftest() ? 0 : 1)
         }
     }
@@ -131,10 +129,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WindowPresenter.shared.rememberWindowState()
     }
 
-    /// Клик по значку в Dock, когда окон нет, — просьба показать окно.
+    /// Finder и Dock используют то же окно, что и меню. Повторную
+    /// обработку системой отключаем, чтобы не открывать второе окно.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { WindowPresenter.shared.show() }
-        return true
+        WindowPresenter.shared.show()
+        return false
     }
 }
 
@@ -143,16 +142,13 @@ struct MacOSUtilitiesApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
     var body: some Scene {
-        WindowGroup(id: "main") {
-            RootView()
+        // У приложения в строке меню нет автоматически создаваемого окна.
+        // Команды приложения остаются за SwiftUI.
+        Settings {
+            EmptyView()
         }
-        // Ширина 900 = боковая панель 244 + колонка раздела 656. Высота взята
-        // по самому высокому разделу при этой колонке (автопереключение, 763 pt,
-        // замерено режимом `--measure`, одинаково на обоих языках). В исходном
-        // состоянии прокрутки нет.
-        .defaultSize(width: 900, height: 780)
-        .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
+            CommandGroup(replacing: .appSettings) { }
             CommandGroup(replacing: .newItem) { }
             CommandGroup(after: .appInfo) {
                 Button("Репозиторий на GitHub") {

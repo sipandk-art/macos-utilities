@@ -22,6 +22,15 @@ scripts/make-icon.swift    иконка рисуется кодом, а не к�
 
 ## Проверки
 
+Проверки меню на тестовых записях, без изменения системного буфера.
+Тест главного окна отдельно запускается в графическом сеансе macOS.
+Он вызывает действие «Открыть окно…» через настоящее меню приложения:
+
+```bash
+swift test
+MACOS_UTILITIES_WINDOW_TEST=1 swift test --filter WindowPresenterTests
+```
+
 ```bash
 ./Resources/Scripts/airdrop-fix.sh selftest
 ```
@@ -112,7 +121,7 @@ swift scripts/e2e-clipboard.swift            # история буфера об�
 По второму подобран размер окна по умолчанию: высота взята по самому высокому
 разделу плюс запас на баннер с итогом, чтобы в исходном состоянии не появлялась
 вертикальная прокрутка. Меняете вёрстку разделов — перезамерьте и поправьте
-`.defaultSize` в `MacOSUtilitiesApp.swift`.
+`setContentSize` в `MacOSUtilitiesApp.swift`.
 
 ## Подпись и нотаризация
 

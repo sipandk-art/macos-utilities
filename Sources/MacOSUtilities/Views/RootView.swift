@@ -1,23 +1,23 @@
 import SwiftUI
 
+@MainActor
+final class ToolNavigation: ObservableObject {
+    @Published var selection: Tool = .inputSource
+}
+
 struct RootView: View {
-    @Environment(\.openWindow) private var openWindow
-    @State private var selection: Tool
+    @ObservedObject var navigation: ToolNavigation
     @StateObject private var keepAwake = KeepAwake.shared
     @StateObject private var loc = Localization.shared
     @StateObject private var autoSwitcher = AutoSwitcher.shared
     @StateObject private var clipboard = ClipboardHistory.shared
-
-    init(initial: Tool = .inputSource) {
-        _selection = State(initialValue: initial)
-    }
 
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
                 // Обычный List с тегами, без NavigationLink: колонка деталей
                 // строится ниже по selection, отдельный стек навигации не нужен.
-                List(selection: $selection) {
+                List(selection: $navigation.selection) {
                     Section(loc.t("Утилиты", "Utilities")) {
                         ForEach(Tool.allCases) { tool in
                             row(for: tool).tag(tool)
@@ -49,7 +49,7 @@ struct RootView: View {
             // ни на русском, ни на английском.
             .navigationSplitViewColumnWidth(min: 244, ideal: 244, max: 300)
         } detail: {
-            switch selection {
+            switch navigation.selection {
             case .inputSource: InputSourceView()
             case .autoSwitch:  AutoSwitchView()
             case .clipboard:   ClipboardView()
@@ -61,19 +61,6 @@ struct RootView: View {
         .environmentObject(loc)
         .environmentObject(autoSwitcher)
         .environmentObject(clipboard)
-        // Опрос настроек питания и восстановление тумблера — после первого
-        // прохода отрисовки: менять @Published прямо в init() нельзя, SwiftUI
-        // ловит это как правку состояния внутри обновления вида.
-        .task { keepAwake.bootstrap(); autoSwitcher.bootstrap() }
-        // Пока окно живо, оставляем способ открыть его заново после закрытия.
-        // Пункт «Вся история…» в меню значка открывает окно сразу на нужном разделе.
-        .onReceive(NotificationCenter.default.publisher(for: .showTool)) { note in
-            if let tool = note.object as? Tool { selection = tool }
-        }
-        .onAppear {
-            WindowPresenter.shared.open = { openWindow(id: "main") }
-            WindowPresenter.shared.hideInitialWindowIfNeeded()
-        }
     }
 
     private func row(for tool: Tool) -> some View {
@@ -97,9 +84,4 @@ struct RootView: View {
         }
         .padding(.vertical, 3)
     }
-}
-
-extension Notification.Name {
-    /// Открыть в окне конкретный раздел; объект уведомления — `Tool`.
-    static let showTool = Notification.Name("MacOSUtilities.showTool")
 }

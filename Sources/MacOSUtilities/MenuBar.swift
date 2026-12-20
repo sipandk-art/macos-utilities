@@ -47,10 +47,14 @@ final class MenuBarController {
             accessibilityDescription: "MacOS Utilities")
         item.button?.image?.isTemplate = true
 
-        let menu = NSMenu()
-        addClipboardSection(to: menu)
+        item.menu = makeMenu()
+    }
 
-        let autoItem = NSMenuItem(title: loc.t("Исправлять раскладку", "Fix the layout"),
+    func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        addClipboardSection(to: menu, entries: clipboard.isEnabled ? clipboard.displayItems : nil)
+
+        let autoItem = NSMenuItem(title: loc.t("Исправлять раскладку", "Fix the keyboard layout"),
                                   action: #selector(toggleAuto), keyEquivalent: "")
         autoItem.target = self
         autoItem.state = sw.isEnabled ? .on : .off
@@ -81,7 +85,7 @@ final class MenuBarController {
         quit.target = self
         menu.addItem(quit)
 
-        item.menu = menu
+        return menu
     }
 
     @objc private func toggleAuto() {
@@ -97,8 +101,8 @@ final class MenuBarController {
     // MARK: Буфер обмена
 
     /// История — первым списком: за ней в меню и приходят чаще всего.
-    /// Первые девять записей выбираются цифрой, пока меню открыто.
-    private func addClipboardSection(to menu: NSMenu) {
+    /// nil — история выключена, пустой массив — включена, но записей ещё нет.
+    func addClipboardSection(to menu: NSMenu, entries: [ClipItem]?) {
         let header = NSMenuItem(title: loc.t("Буфер обмена", "Clipboard"), action: nil, keyEquivalent: "")
         header.attributedTitle = NSAttributedString(
             string: loc.t("Буфер обмена", "Clipboard"),
@@ -107,7 +111,7 @@ final class MenuBarController {
         header.isEnabled = false
         menu.addItem(header)
 
-        guard clipboard.isEnabled else {
+        guard let entries else {
             let enable = NSMenuItem(title: loc.t("Включить историю…", "Turn on history…"),
                                     action: #selector(showClipboardSection), keyEquivalent: "")
             enable.target = self
@@ -116,7 +120,6 @@ final class MenuBarController {
             return
         }
 
-        let entries = Array(clipboard.displayItems.prefix(10))
         if entries.isEmpty {
             let empty = NSMenuItem(title: loc.t("Пока пусто — скопируйте что-нибудь",
                                                 "Empty — copy something"),
@@ -124,11 +127,21 @@ final class MenuBarController {
             empty.isEnabled = false
             menu.addItem(empty)
         }
-        for (index, entry) in entries.enumerated() {
-            let key = index < 9 ? String(index + 1) : ""
+        for (index, entry) in entries.prefix(15).enumerated() {
+            let number = index + 1
+            let key = number <= 9 ? String(number) : ""
             let mi = NSMenuItem(title: ClipboardHistory.menuTitle(entry.text),
                                 action: #selector(pickClip(_:)), keyEquivalent: key)
             mi.keyEquivalentModifierMask = []
+            // Однозначные номера меню показывает само как клавиши выбора.
+            // У двузначных нет своей клавиши, поэтому выводим номер отдельно.
+            if number >= 10 {
+                if #available(macOS 14, *) {
+                    mi.badge = NSMenuItemBadge(count: number)
+                } else {
+                    mi.title = "\(number). \(mi.title)"
+                }
+            }
             mi.target = self
             mi.representedObject = entry.id
             mi.toolTip = String(entry.text.prefix(400))
@@ -138,10 +151,6 @@ final class MenuBarController {
             menu.addItem(mi)
         }
 
-        let all = NSMenuItem(title: loc.t("Вся история…", "Full history…"),
-                             action: #selector(showClipboardSection), keyEquivalent: "")
-        all.target = self
-        menu.addItem(all)
         menu.addItem(.separator())
     }
 
@@ -152,16 +161,16 @@ final class MenuBarController {
     }
 
     @objc private func showClipboardSection() {
-        NotificationCenter.default.post(name: .showTool, object: Tool.clipboard)
-        WindowPresenter.shared.show()
-        // Окно могло только что создаться и ещё не подписаться на уведомление.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            NotificationCenter.default.post(name: .showTool, object: Tool.clipboard)
-        }
+        showMainWindow(tool: .clipboard)
     }
 
     @objc private func openWindow() {
-        WindowPresenter.shared.show()
+        showMainWindow()
+    }
+
+    private func showMainWindow(tool: Tool? = nil) {
+        // Сначала даём системному меню закрыться и вернуть фокус.
+        DispatchQueue.main.async { WindowPresenter.shared.show(tool: tool) }
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

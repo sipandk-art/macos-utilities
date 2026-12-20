@@ -5,6 +5,7 @@ let package = Package(
     name: "MacOSUtilities",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(name: "MacOSUtilities", path: "Sources/MacOSUtilities")
+        .executableTarget(name: "MacOSUtilities", path: "Sources/MacOSUtilities"),
+        .testTarget(name: "MacOSUtilitiesTests", dependencies: ["MacOSUtilities"])
     ]
 )
