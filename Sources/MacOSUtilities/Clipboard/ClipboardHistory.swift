@@ -29,11 +29,12 @@ final class ClipboardHistory: ObservableObject {
     /// Выключено по умолчанию, как и автопереключение: история запоминает всё
     /// скопированное, и включать это человек должен сам, а не получать молча.
     @Published var isEnabled = false { didSet { save("clipboardEnabled", isEnabled); apply() } }
-    @Published var limit = 20 { didSet { AppDefaults.store.set(limit, forKey: "clipboardLimit"); trim() } }
     @Published var pasteImmediately = true { didSet { save("clipboardPaste", pasteImmediately) } }
     @Published var hotkeyEnabled = true { didSet { save("clipboardHotkey", hotkeyEnabled); apply() } }
 
-    static let limits = [10, 20, 50, 100]
+    // Каждому месту в истории соответствует одна клавиша в меню.
+    static let capacity = 9
+    var hotkeyActive: Bool { hotkey != nil }
 
     // MARK: Состояние
 
@@ -54,7 +55,6 @@ final class ClipboardHistory: ObservableObject {
     private init() {
         let d = AppDefaults.store
         isEnabled = d.bool(forKey: "clipboardEnabled")
-        limit = d.object(forKey: "clipboardLimit") as? Int ?? 20
         pasteImmediately = d.object(forKey: "clipboardPaste") as? Bool ?? true
         hotkeyEnabled = d.object(forKey: "clipboardHotkey") as? Bool ?? true
     }
@@ -62,7 +62,8 @@ final class ClipboardHistory: ObservableObject {
     func bootstrap() {
         guard !didBootstrap else { return }
         didBootstrap = true
-        items = Self.load()
+        items = Self.load(from: Self.fileURL)
+        AppDefaults.store.removeObject(forKey: "clipboardLimit")
         apply()
     }
 
@@ -107,7 +108,7 @@ final class ClipboardHistory: ObservableObject {
         if let id = front?.bundleIdentifier, AutoSwitcher.passwordManagers.contains(id) { return }
         guard let text = pb.string(forType: .string) else { return }
 
-        let updated = Self.inserting(text, app: front?.localizedName, into: items, limit: limit)
+        let updated = Self.inserting(text, app: front?.localizedName, into: items, limit: Self.capacity)
         guard updated != items else { return }
         items = updated
         persist()
@@ -128,7 +129,7 @@ final class ClipboardHistory: ObservableObject {
         pb.clearContents()
         pb.setString(item.text, forType: .string)
         markOwnWrite()
-        items = Self.inserting(item.text, app: item.app, into: items, limit: limit, keepPinned: item.pinned)
+        items = Self.inserting(item.text, app: item.app, into: items, limit: Self.capacity, keepPinned: item.pinned)
         persist()
 
         // Вставлять имеет смысл, только если впереди чужая программа: из собственного
@@ -146,7 +147,6 @@ final class ClipboardHistory: ObservableObject {
     func togglePin(_ item: ClipItem) {
         guard let i = items.firstIndex(where: { $0.id == item.id }) else { return }
         items[i].pinned.toggle()
-        trim()
         persist()
     }
 
@@ -159,11 +159,6 @@ final class ClipboardHistory: ObservableObject {
     func clearUnpinned() {
         items.removeAll { !$0.pinned }
         persist()
-    }
-
-    private func trim() {
-        let trimmed = Self.trimmed(items, limit: limit)
-        if trimmed != items { items = trimmed; persist() }
     }
 
     // MARK: Чистая логика — её проверяет --selftest
@@ -187,14 +182,21 @@ final class ClipboardHistory: ObservableObject {
         return trimmed(result, limit: limit)
     }
 
-    /// Закреплённые остаются всегда, из остальных — `limit` самых свежих.
+    /// Сначала резервируем места для закреплённых. Сохраняем исходный
+    /// порядок, чтобы после открепления запись вернулась на своё место.
     static func trimmed(_ items: [ClipItem], limit: Int) -> [ClipItem] {
-        var unpinnedKept = 0
-        return items.filter { item in
-            if item.pinned { return true }
-            unpinnedKept += 1
-            return unpinnedKept <= limit
+        guard items.count > limit else { return items }
+        var free = limit - items.filter(\.pinned).count
+        var kept: [ClipItem] = []
+        for item in items {
+            if kept.count == limit { break }
+            if !item.pinned {
+                guard free > 0 else { continue }
+                free -= 1
+            }
+            kept.append(item)
         }
+        return kept
     }
 
     /// Типы, которыми менеджеры паролей и системные утилиты помечают
@@ -228,7 +230,10 @@ final class ClipboardHistory: ObservableObject {
     }
 
     private func persist() {
-        let url = Self.fileURL
+        Self.persist(items, to: Self.fileURL)
+    }
+
+    private static func persist(_ items: [ClipItem], to url: URL) {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
@@ -242,11 +247,14 @@ final class ClipboardHistory: ObservableObject {
         }
     }
 
-    private static func load() -> [ClipItem] {
-        guard let data = try? Data(contentsOf: fileURL) else { return [] }
+    static func load(from url: URL) -> [ClipItem] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([ClipItem].self, from: data)) ?? []
+        guard let saved = try? decoder.decode([ClipItem].self, from: data) else { return [] }
+        let current = trimmed(saved, limit: capacity)
+        if current.count != saved.count { persist(current, to: url) }
+        return current
     }
 
     private func save(_ key: String, _ value: Bool) {
@@ -296,7 +304,7 @@ final class ClipboardHistory: ObservableObject {
         h = inserting("пятый", app: nil, into: h, limit: 3)
         h = inserting("шестой", app: nil, into: h, limit: 3)
         expect("закреплённое не вытесняется", h.contains { $0.text == "третий" && $0.pinned })
-        expect("незакреплённых не больше лимита", h.filter { !$0.pinned }.count == 3)
+        expect("закреплённые входят в лимит", h.map(\.text) == ["шестой", "пятый", "третий"])
 
         h = inserting("третий", app: nil, into: h, limit: 3)
         expect("повтор закреплённого остаётся закреплённым",

@@ -52,7 +52,8 @@ final class MenuBarController {
 
     func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        addClipboardSection(to: menu, entries: clipboard.isEnabled ? clipboard.displayItems : nil)
+        addClipboardSection(to: menu, entries: clipboard.isEnabled ? clipboard.displayItems : nil,
+                            hotkeyActive: clipboard.hotkeyActive)
 
         let screenshot = NSMenuItem(title: loc.t("Сделать скриншот…", "Take a screenshot…"),
                                     action: #selector(takeScreenshot), keyEquivalent: "")
@@ -113,10 +114,15 @@ final class MenuBarController {
 
     /// История — первым списком: за ней в меню и приходят чаще всего.
     /// nil — история выключена, пустой массив — включена, но записей ещё нет.
-    func addClipboardSection(to menu: NSMenu, entries: [ClipItem]?) {
-        let header = NSMenuItem(title: loc.t("Буфер обмена", "Clipboard"), action: nil, keyEquivalent: "")
+    func addClipboardSection(to menu: NSMenu, entries: [ClipItem]?, hotkeyActive: Bool = false) {
+        var title = loc.t("Буфер обмена", "Clipboard")
+        if let entries, !entries.isEmpty {
+            let keys = entries.count == 1 ? "1" : "1–" + String(min(entries.count, ClipboardHistory.capacity))
+            title += hotkeyActive ? "  ·  ⌃⌘V → " + keys : "  ·  " + keys
+        }
+        let header = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         header.attributedTitle = NSAttributedString(
-            string: loc.t("Буфер обмена", "Clipboard"),
+            string: title,
             attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold),
                          .foregroundColor: NSColor.secondaryLabelColor])
         header.isEnabled = false
@@ -138,21 +144,10 @@ final class MenuBarController {
             empty.isEnabled = false
             menu.addItem(empty)
         }
-        for (index, entry) in entries.prefix(15).enumerated() {
-            let number = index + 1
-            let key = number <= 9 ? String(number) : ""
+        for (index, entry) in entries.prefix(ClipboardHistory.capacity).enumerated() {
             let mi = NSMenuItem(title: ClipboardHistory.menuTitle(entry.text),
-                                action: #selector(pickClip(_:)), keyEquivalent: key)
+                                action: #selector(pickClip(_:)), keyEquivalent: String(index + 1))
             mi.keyEquivalentModifierMask = []
-            // Однозначные номера меню показывает само как клавиши выбора.
-            // У двузначных нет своей клавиши, поэтому выводим номер отдельно.
-            if number >= 10 {
-                if #available(macOS 14, *) {
-                    mi.badge = NSMenuItemBadge(count: number)
-                } else {
-                    mi.title = "\(number). \(mi.title)"
-                }
-            }
             mi.target = self
             mi.representedObject = entry.id
             mi.toolTip = String(entry.text.prefix(400))

@@ -15,16 +15,8 @@ struct ClipboardView: View {
                 tint: Tool.clipboard.tint,
                 title: loc.t("История буфера обмена", "Clipboard history"),
                 subtitle: loc.t(
-                    """
-                    Обычно в буфере лежит только последнее скопированное. Здесь — всё, \
-                    что вы копировали. Выберите запись в меню значка или по ⌃⌘V — она \
-                    сразу вставится туда, где стоит курсор.
-                    """,
-                    """
-                    Normally the clipboard holds only the last thing you copied. Here you \
-                    get everything. Pick an entry from the menu bar icon or with ⌃⌘V and \
-                    it's pasted right where your cursor is.
-                    """)
+                    "В истории до \(ClipboardHistory.capacity) записей, включая закреплённые. Откройте меню значка и нажмите цифру рядом с нужной записью.",
+                    "History holds up to \(ClipboardHistory.capacity) entries, including pins. Open the menu bar icon and press the number next to an entry.")
             ),
             script: nil,
             showScript: $showScript
@@ -65,10 +57,11 @@ struct ClipboardView: View {
                          "Nothing is being recorded")
         }
         let n = history.items.count
-        return n == 0
-            ? loc.t("Скопируйте что-нибудь — оно появится здесь", "Copy something — it will show up here")
-            : loc.t("Записей: \(n) · открыть историю: ⌃⌘V или значок в строке меню",
-                    "Entries: \(n) · open history: ⌃⌘V or the menu bar icon")
+        if n == ClipboardHistory.capacity && history.items.allSatisfy(\.pinned) {
+            return loc.t("Все записи закреплены. Открепите одну, чтобы сохранять новые.",
+                         "All entries are pinned. Unpin one to record new copies.")
+        }
+        return loc.t("Записей \(n) из \(ClipboardHistory.capacity)", "\(n) of \(ClipboardHistory.capacity) entries")
     }
 
     // MARK: Настройки
@@ -76,14 +69,6 @@ struct ClipboardView: View {
     private var settingsCard: some View {
         Card {
             VStack(alignment: .leading, spacing: 11) {
-                Picker(selection: Binding(get: { history.limit }, set: { history.limit = $0 })) {
-                    ForEach(ClipboardHistory.limits, id: \.self) { Text("\($0)").tag($0) }
-                } label: {
-                    Text(loc.t("Хранить последних", "Keep the last")).font(.system(size: 12.5))
-                }
-                .pickerStyle(.menu)
-                .fixedSize()
-
                 Toggle(isOn: Binding(get: { history.pasteImmediately },
                                      set: { history.pasteImmediately = $0 })) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -121,8 +106,13 @@ struct ClipboardView: View {
                 }
 
                 Toggle(isOn: Binding(get: { history.hotkeyEnabled }, set: { history.hotkeyEnabled = $0 })) {
-                    Text(loc.t("Открывать историю сочетанием ⌃⌘V", "Open the history with ⌃⌘V"))
-                        .font(.system(size: 12.5))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(loc.t("Открывать историю сочетанием ⌃⌘V", "Open history with ⌃⌘V"))
+                            .font(.system(size: 12.5))
+                        Text(loc.t("Нажмите Control + Command + V, отпустите клавиши и нажмите цифру 1–9.",
+                                   "Press Control + Command + V, release the keys, then press a number from 1 to 9."))
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
                 }
                 .toggleStyle(.checkbox)
             }
