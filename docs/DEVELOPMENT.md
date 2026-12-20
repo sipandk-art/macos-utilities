@@ -8,6 +8,7 @@
 ```
 Sources/MacOSUtilities/    приложение на SwiftUI
 Sources/…/AutoSwitch/      автопереключение раскладки: перехват, словарь, замена
+Sources/…/Screenshots/     выделение области, пометки, экспорт PNG и выбор папки
 Resources/Scripts/         bash-скрипты, которые приложение выполняет и показывает
 scripts/build-app.sh       сборка .app, DMG, подпись, нотаризация
 scripts/make-icon.swift    иконка рисуется кодом, а не картинкой
@@ -22,13 +23,30 @@ scripts/make-icon.swift    иконка рисуется кодом, а не к�
 
 ## Проверки
 
-Проверки меню на тестовых записях, без изменения системного буфера.
-Тест главного окна отдельно запускается в графическом сеансе macOS.
-Он вызывает действие «Открыть окно…» через настоящее меню приложения:
+Тесты меню используют тестовые записи без изменения системного буфера.
+Редактор проверяется на созданном в памяти изображении с записью во временную
+папку. Для проверки открытия окна, отмены выделения и сочетаний клавиш
+нужен графический сеанс macOS.
 
 ```bash
 swift test
-MACOS_UTILITIES_WINDOW_TEST=1 swift test --filter WindowPresenterTests
+MACOS_UTILITIES_WINDOW_TEST=1 swift test
+```
+
+Для проверки Intel на Apple Silicon с установленной Rosetta соберите тесты
+для x86_64 и запустите их явно через Intel-версию XCTest. Это позволяет
+проверить обе архитектуры на одном Mac.
+
+```bash
+swift build --build-tests --arch x86_64 --scratch-path .build/intel-qa
+suite=".build/intel-qa/x86_64-apple-macosx/debug/MacOSUtilitiesPackageTests.xctest"
+MACOS_UTILITIES_WINDOW_TEST=1 arch -x86_64 "$(xcrun --find xctest)" "$PWD/$suite"
+
+# После сборки универсального приложения
+binary="build/MacOS Utilities.app/Contents/MacOS/MacOSUtilities"
+lipo -archs "$binary"
+arch -x86_64 "$binary" --test-profile --selftest
+arch -arm64 "$binary" --test-profile --selftest
 ```
 
 ```bash

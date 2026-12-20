@@ -103,6 +103,7 @@ enum Snapshot {
         case .inputSource: InputSourceView(tool: inputTool)
         case .autoSwitch:  AutoSwitchView()
         case .clipboard:   ClipboardView()
+        case .screenshots: ScreenshotView(editor: .shared)
         case .airdrop:     AirDropView(tool: airdropTool)
         case .keepAwake:   KeepAwakeView()
         }

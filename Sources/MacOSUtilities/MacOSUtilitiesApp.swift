@@ -110,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AutoSwitcher.shared.bootstrap()
             KeepAwake.shared.bootstrap()
             ClipboardHistory.shared.bootstrap()
+            ScreenshotEditor.shared.bootstrap()
 
             if showsWindow { presenter.show() }
         }
@@ -123,6 +124,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// в строке меню, и выйти можно пунктом «Выйти» в его меню. Иначе
     /// закрытие окна молча выключало бы фоновые режимы.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let editor = ScreenshotEditor.shared
+        return !editor.busy && editor.allowDiscard() ? .terminateNow : .terminateCancel
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         guard !Snapshot.isRequested && !Snapshot.isMeasureRequested else { return }

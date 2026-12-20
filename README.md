@@ -1,8 +1,8 @@
 # MacOS Utilities
 
-Пять утилит для macOS в одном окне: надёжное переключение раскладки
+Шесть утилит для macOS в одном окне — переключение раскладки
 по Caps Lock, исправление текста, набранного не в той раскладке, история
-буфера обмена, снятие зависшего AirDrop и режим «не давать Mac уснуть».
+буфера обмена, скриншоты с пометками, снятие зависшего AirDrop и режим «не давать Mac уснуть».
 
 <p>
 <img src="docs/screenshot-input-source.png" width="420" alt="Раздел «Переключение раскладки»">
@@ -32,7 +32,7 @@
 
 ## Установка
 
-Скачать `MacOS-Utilities-1.8.1.dmg` из [Releases](https://github.com/sipandk-art/macos-utilities/releases),
+Скачать образ DMG из [Releases](https://github.com/sipandk-art/macos-utilities/releases),
 открыть, перетащить **MacOS Utilities** в **Applications**.
 
 macOS 13 (Ventura) и новее, Apple Silicon и Intel. Больше ничего ставить не нужно —
@@ -123,8 +123,8 @@ Mac-версию которого забросили в 2017 году.
 Автоматику можно выключить и пользоваться только сочетанием: нажатия копятся
 в любом случае.
 
-**Разрешения.** Это единственный раздел, которому нужны разрешения macOS:
-универсальный доступ, чтобы стирать и печатать, и мониторинг ввода, чтобы видеть
+**Разрешения.** Для автопереключения нужны универсальный доступ,
+чтобы стирать и печатать, и мониторинг ввода, чтобы видеть
 нажатия. Они запрашиваются только при включении раздела. Набранное слово живёт
 до ближайшего пробела и стирается из памяти: ничего не пишется на диск и никуда
 не отправляется. В полях пароля перехват выключается сам, терминалы, редакторы
@@ -158,6 +158,29 @@ Mac-версию которого забросили в 2017 году.
 который доступен лишь владельцу учётной записи. Чтобы вставлять за вас,
 нужен универсальный доступ; без него выбранная запись просто окажется
 в буфере — вставите сами ⌘V.
+
+## Скриншоты
+
+1. В меню значка выберите **«Сделать скриншот…»** или откройте раздел
+   **«Скриншоты»** и нажмите **«Выбрать область»**.
+2. Выделите область мышью. Окно утилиты временно скроется. **Esc** отменит
+   выбор, сохранив предыдущий снимок в редакторе.
+3. В открывшемся окне рисуйте красным карандашом. Есть три толщины линии,
+   отмена **⌘Z** и повтор **⇧⌘Z**.
+4. Нажмите **«Сохранить»** или **⌘S**. PNG появится в выбранной папке
+   в исходном разрешении. Нажмите на имя файла, чтобы показать его в Finder.
+
+Глобальное сочетание **⌃⇧⌘S** (Control + Shift + Command + S) включается
+внизу раздела. По умолчанию оно выключено.
+
+Под переключателем сочетания нажмите **«Выбрать…»** в строке **«Папка для
+сохранения»**. Можно выбрать или создать папку. По умолчанию снимки попадают
+на рабочий стол. Приложение запоминает выбор после перезапуска.
+
+При первом снимке macOS может запросить разрешение на запись экрана,
+а при сохранении — доступ к выбранной папке. Выделение выполняет системная
+команда `screencapture`. Временный файл удаляется после чтения. Текущий
+снимок остаётся в памяти при закрытии окна, пока приложение работает.
 
 ## Зависший AirDrop
 
@@ -224,8 +247,8 @@ AirDrop; launchd поднимает его обратно сам.
   `com.user.capslock2f18` — появляется только по кнопке «Включить» в первом
   разделе и удаляется по кнопке «Отменить изменения».
 - Не требует прав администратора нигде, кроме опции «Перезапустить Wi-Fi для AirDrop».
-- Не просит разрешений macOS, пока не включено автопереключение раскладки, —
-  и перестаёт следить за клавиатурой сразу, как только его выключить.
+- Не запрашивает доступ к записи экрана до первого вызова скриншота.
+- Перестаёт следить за клавиатурой сразу после выключения автопереключения.
 - Не записывает буфер обмена, пока не включена история. Включённая история
   хранится только локально и не содержит паролей из менеджеров паролей.
 
@@ -238,7 +261,7 @@ cd macos-utilities
 ```
 
 Нужен Xcode или Command Line Tools со Swift 5.9+. Результат —
-`build/MacOS Utilities.app` и `dist/MacOS-Utilities-1.8.1.dmg`.
+`build/MacOS Utilities.app` и `dist/MacOS-Utilities-1.9.1.dmg`.
 
 Скрипты работают и сами по себе, без приложения:
 
@@ -262,13 +285,14 @@ MIT — см. [LICENSE](LICENSE).
 
 ---
 
-**English summary.** MacOS Utilities bundles five macOS tools in one window:
+**English summary.** MacOS Utilities bundles six macOS tools in one window:
 a reliable Caps Lock → input-source switcher (HID remap to F18 plus a system
 shortcut, surviving reboots), a Punto-Switcher-style fixer for text typed in the
 wrong layout (keystrokes are re-rendered through both layouts and checked against
 the macOS dictionary), a cleaner for stuck AirDrop share-sheet helper processes
 with a `sharingd` restart, a clipboard history in the menu bar (⌃⌘V, pins,
-password-manager copies skipped), and a keep-awake toggle built on IOKit power
+password-manager copies skipped), a screenshot editor with a red pencil and
+one-click PNG export to a folder of your choice, and a keep-awake toggle built on IOKit power
 assertions that lets the display sleep while the system stays up and sends a
 tiny request to Google every 30 s so an idle VPN tunnel isn't dropped. Every fix is a
 commented bash script shipped inside the bundle and viewable from the UI before

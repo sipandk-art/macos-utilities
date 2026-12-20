@@ -53,6 +53,7 @@ struct RootView: View {
             case .inputSource: InputSourceView()
             case .autoSwitch:  AutoSwitchView()
             case .clipboard:   ClipboardView()
+            case .screenshots: ScreenshotView(editor: .shared)
             case .airdrop:     AirDropView()
             case .keepAwake:   KeepAwakeView()
             }

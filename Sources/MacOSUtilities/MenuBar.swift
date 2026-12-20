@@ -54,6 +54,13 @@ final class MenuBarController {
         let menu = NSMenu()
         addClipboardSection(to: menu, entries: clipboard.isEnabled ? clipboard.displayItems : nil)
 
+        let screenshot = NSMenuItem(title: loc.t("Сделать скриншот…", "Take a screenshot…"),
+                                    action: #selector(takeScreenshot), keyEquivalent: "")
+        screenshot.target = self
+        screenshot.image = NSImage(systemSymbolName: Tool.screenshots.symbol, accessibilityDescription: nil)
+        menu.addItem(screenshot)
+        menu.addItem(.separator())
+
         let autoItem = NSMenuItem(title: loc.t("Исправлять раскладку", "Fix the keyboard layout"),
                                   action: #selector(toggleAuto), keyEquivalent: "")
         autoItem.target = self
@@ -97,6 +104,10 @@ final class MenuBarController {
     }
 
     @objc private func toggleAwake() { awake.toggle() }
+
+    @objc private func takeScreenshot() {
+        DispatchQueue.main.async { ScreenshotEditor.shared.capture() }
+    }
 
     // MARK: Буфер обмена
 
