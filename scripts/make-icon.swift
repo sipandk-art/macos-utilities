@@ -9,7 +9,7 @@
 import AppKit
 
 let size: CGFloat = 1024
-let outDir = URL(fileURLWithPath: "build/AppIcon.iconset")
+let outDir = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "build/AppIcon.iconset")
 try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
 func render() -> NSImage {

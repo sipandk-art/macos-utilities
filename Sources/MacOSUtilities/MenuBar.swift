@@ -60,6 +60,11 @@ final class MenuBarController {
         screenshot.target = self
         screenshot.image = NSImage(systemSymbolName: Tool.screenshots.symbol, accessibilityDescription: nil)
         menu.addItem(screenshot)
+        let limits = NSMenuItem(title: loc.t("Лимиты и виджеты…", "Usage and widgets…"),
+                                action: #selector(showWidgets), keyEquivalent: "")
+        limits.image = NSImage(systemSymbolName: Tool.widgets.symbol, accessibilityDescription: nil)
+        limits.target = self
+        menu.addItem(limits)
         menu.addItem(.separator())
 
         let autoItem = NSMenuItem(title: loc.t("Исправлять раскладку", "Fix the keyboard layout"),
@@ -168,6 +173,10 @@ final class MenuBarController {
 
     @objc private func showClipboardSection() {
         showMainWindow(tool: .clipboard)
+    }
+
+    @objc private func showWidgets() {
+        showMainWindow(tool: .widgets)
     }
 
     @objc private func openWindow() {

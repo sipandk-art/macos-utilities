@@ -81,7 +81,12 @@ enum Snapshot {
                     .environmentObject(ClipboardHistory.shared)
                     .environment(\.snapshotMode, true)
                     .frame(width: 660, height: 780)
-                write(page, to: dir.appendingPathComponent("\(tool.rawValue).png"))
+                let file = dir.appendingPathComponent("\(tool.rawValue).png")
+                if tool == .widgets {
+                    writeControls(page, to: file)
+                } else {
+                    write(page, to: file)
+                }
             }
             // Второй кадр keep-alive — во включённом состоянии.
             keepAwake.enable()
@@ -104,9 +109,23 @@ enum Snapshot {
         case .autoSwitch:  AutoSwitchView()
         case .clipboard:   ClipboardView()
         case .screenshots: ScreenshotView(editor: .shared)
+        case .widgets:     WidgetSettingsView(monitor: .shared)
         case .airdrop:     AirDropView(tool: airdropTool)
         case .keepAwake:   KeepAwakeView()
         }
+    }
+
+    @MainActor
+    private static func writeControls<V: View>(_ view: V, to url: URL) {
+        // ImageRenderer заменяет нативные Menu, Toggle и Stepper заглушками.
+        let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
+        host.frame.size = host.fittingSize
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 
     @MainActor

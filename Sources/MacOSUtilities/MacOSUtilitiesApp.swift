@@ -111,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             KeepAwake.shared.bootstrap()
             ClipboardHistory.shared.bootstrap()
             ScreenshotEditor.shared.bootstrap()
+            UsageMonitor.shared.bootstrap()
 
             if showsWindow { presenter.show() }
         }
@@ -133,6 +134,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         guard !Snapshot.isRequested && !Snapshot.isMeasureRequested else { return }
         WindowPresenter.shared.rememberWindowState()
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard !AppDefaults.isTestProfile else { return }
+        if urls.contains(UsageSnapshot.settings) {
+            WindowPresenter.shared.show(tool: .widgets)
+        } else if urls.contains(UsageSnapshot.refresh) {
+            UsageMonitor.shared.refreshNow()
+        }
     }
 
     /// Finder и Dock используют то же окно, что и меню. Повторную

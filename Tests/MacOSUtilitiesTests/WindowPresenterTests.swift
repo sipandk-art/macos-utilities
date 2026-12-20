@@ -57,6 +57,13 @@ final class WindowPresenterTests: XCTestCase {
         XCTAssertEqual(presenter.navigation.selection, .clipboard)
         XCTAssertTrue(presenter.window?.isVisible == true)
         XCTAssertEqual(app.activationPolicy(), .regular)
+
+        let widgetsTitle = Localization.shared.t("Лимиты и виджеты…", "Usage and widgets…")
+        let widgets = try XCTUnwrap(menu.items.firstIndex { $0.title == widgetsTitle })
+        menu.performActionForItem(at: widgets)
+        await nextTurn()
+        XCTAssertEqual(presenter.navigation.selection, .widgets)
+        XCTAssertTrue(presenter.window?.isVisible == true)
     }
 
     private func nextTurn() async {
