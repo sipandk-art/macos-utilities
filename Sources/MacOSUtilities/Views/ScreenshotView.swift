@@ -13,9 +13,24 @@ struct ScreenshotView: View {
             if let issue = editor.issue { warning(issue) }
             VStack(spacing: 0) {
                 if let doc = editor.document {
-                    toolbar(doc).padding(12)
+                    Group {
+                        if editor.cropSelection != nil {
+                            HStack {
+                                Label(loc.t("Обрезка", "Crop"), systemImage: "crop")
+                                Spacer()
+                                Button(loc.t("Отмена", "Cancel")) { editor.cropSelection = nil }
+                                    .keyboardShortcut(.cancelAction)
+                                Button(loc.t("Применить", "Apply"), action: editor.applyCrop)
+                                    .buttonStyle(.borderedProminent)
+                                    .keyboardShortcut(.defaultAction)
+                            }
+                        } else {
+                            toolbar(doc)
+                        }
+                    }
+                    .padding(12)
                     Divider()
-                    MarkupCanvas(document: doc, width: editor.width, append: editor.append)
+                    MarkupCanvas(document: doc, width: editor.width, append: editor.append, crop: $editor.cropSelection)
                         .id(ObjectIdentifier(doc.image))
                         .padding(12)
                         .background(Color.primary.opacity(0.045))
@@ -100,9 +115,28 @@ struct ScreenshotView: View {
     }
 
     private func toolbar(_ doc: ScreenshotDocument) -> some View {
-        HStack(spacing: 10) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                tools(doc)
+                Spacer(minLength: 0)
+                exportButtons
+            }
+            VStack(spacing: 8) {
+                HStack { tools(doc); Spacer(minLength: 0) }
+                HStack { Spacer(); exportButtons }
+            }
+        }
+    }
+
+    private func tools(_ doc: ScreenshotDocument) -> some View {
+        HStack(spacing: 8) {
             Button(action: editor.capture) {
-                Label(loc.t("Новый", "New"), systemImage: "camera.viewfinder")
+                Label(loc.t("Новый снимок", "New screenshot"), systemImage: "camera.viewfinder")
+                    .labelStyle(.iconOnly)
+            }
+            .help(loc.t("Новый снимок", "New screenshot"))
+            Button(action: editor.beginCrop) {
+                Label(loc.t("Обрезать", "Crop"), systemImage: "crop")
             }
             Divider().frame(height: 20)
             Image(systemName: "pencil.tip").foregroundStyle(.red)
@@ -125,27 +159,42 @@ struct ScreenshotView: View {
                 }
             }
             Divider().frame(height: 20)
-            Button(action: editor.undo) { Image(systemName: "arrow.uturn.backward") }
+            Button(action: editor.undo) { Image(systemName: "arrow.uturn.backward").frame(width: 23, height: 23).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
                 .keyboardShortcut("z")
                 .help(loc.t("Отменить (⌘Z)", "Undo (⌘Z)"))
-                .disabled(doc.marks.isEmpty)
-            Button(action: editor.redo) { Image(systemName: "arrow.uturn.forward") }
+                .disabled(!doc.canUndo)
+            Button(action: editor.redo) { Image(systemName: "arrow.uturn.forward").frame(width: 23, height: 23).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .help(loc.t("Повторить (⇧⌘Z)", "Redo (⇧⌘Z)"))
-                .disabled(doc.undone.isEmpty)
-            Spacer(minLength: 0)
+                .disabled(!doc.canRedo)
+        }.fixedSize()
+    }
+
+    private var exportButtons: some View {
+        HStack(spacing: 8) {
+            Button(loc.t("Копировать", "Copy"), action: editor.copy)
+                .keyboardShortcut("c")
+                .help(loc.t("Скопировать снимок с пометками (⌘C)", "Copy screenshot with annotations (⌘C)"))
             Button(loc.t("Сохранить", "Save"), action: editor.save)
                 .keyboardShortcut("s")
                 .buttonStyle(.borderedProminent)
                 .help(loc.t("Сохранить в \(folderName) (⌘S)", "Save to \(folderName) (⌘S)"))
                 .disabled(!editor.canSave)
-        }
+        }.fixedSize()
     }
 
     private func status(_ doc: ScreenshotDocument) -> some View {
         HStack(spacing: 12) {
-            Text(verbatim: "\(doc.image.width) × \(doc.image.height) px").monospacedDigit()
-            if let url = editor.savedInCurrentFolder {
+            let size = editor.cropSelection?.size ?? doc.size
+            Text(verbatim: "\(Int(size.width)) × \(Int(size.height)) px").monospacedDigit().fixedSize()
+            if editor.cropSelection != nil {
+                Text(loc.t("Тяните за углы или перемещайте рамку", "Drag a corner or move the frame"))
+            } else if editor.copied {
+                Label(loc.t("Скопировано", "Copied"), systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else if let url = editor.savedInCurrentFolder {
                 Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
                     Label(url.lastPathComponent, systemImage: "checkmark.circle.fill")
                         .lineLimit(1).truncationMode(.middle)
@@ -158,9 +207,11 @@ struct ScreenshotView: View {
             }
             Spacer()
             if editor.busy { ProgressView().controlSize(.small) }
-            Button(action: editor.clear) { Image(systemName: "xmark.circle") }
-                .buttonStyle(.plain)
-                .help(loc.t("Закрыть снимок", "Close screenshot"))
+            if editor.cropSelection == nil {
+                Button(action: editor.clear) { Image(systemName: "xmark.circle") }
+                    .buttonStyle(.plain)
+                    .help(loc.t("Закрыть снимок", "Close screenshot"))
+            }
         }
         .font(.callout)
         .foregroundStyle(.secondary)
@@ -182,6 +233,9 @@ struct ScreenshotView: View {
             case .capture:
                 Text(loc.t("Не удалось сделать снимок. Попробуйте ещё раз.",
                            "Couldn’t capture the selection. Please try again."))
+            case .copy:
+                Text(loc.t("Не удалось скопировать снимок. Попробуйте ещё раз.",
+                           "Couldn’t copy the screenshot. Please try again."))
             case .save:
                 Text(loc.t("Не удалось сохранить PNG. Проверьте доступ к папке и свободное место или выберите другую папку.",
                            "Couldn’t save the PNG. Check folder access and free space or choose another folder."))
@@ -195,6 +249,7 @@ private struct MarkupCanvas: View {
     let document: ScreenshotDocument
     let width: CGFloat
     let append: (PencilStroke) -> Void
+    @Binding var crop: CGRect?
     @State private var draft: PencilStroke?
 
     var body: some View {
@@ -207,7 +262,7 @@ private struct MarkupCanvas: View {
                         Canvas { context, _ in
                             context.withCGContext { cg in
                                 cg.scaleBy(x: scale, y: scale)
-                                for mark in document.marks { mark.draw(in: cg) }
+                                document.drawMarks(in: cg)
                                 draft?.draw(in: cg)
                             }
                         }
@@ -229,7 +284,15 @@ private struct MarkupCanvas: View {
                             }
                             draft = nil
                         })
+                    .allowsHitTesting(crop == nil)
                     .shadow(color: .black.opacity(0.14), radius: 4, y: 1)
+                    .overlay {
+                        if let crop {
+                            CropOverlay(selection: crop, size: document.size, scale: scale) {
+                                self.crop = $0
+                            }
+                        }
+                    }
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
             }
         }

@@ -6,10 +6,14 @@ import Carbon
 final class ScreenshotEditor: ObservableObject {
     static let shared = ScreenshotEditor()
 
-    enum Issue { case permission, capture, save }
+    enum Issue { case permission, capture, save, copy }
     @Published private(set) var document: ScreenshotDocument?
     @Published private(set) var issue: Issue?
     @Published private(set) var busy = false
+    @Published private(set) var copied = false
+    private var copyFeedback: Task<Void, Never>?
+    private let pasteboard: NSPasteboard
+    @Published var cropSelection: CGRect?
     @Published var width: CGFloat = 3
     @Published private(set) var hotkeyEnabled = false
     @Published private(set) var hotkeyUnavailable = false
@@ -43,10 +47,11 @@ final class ScreenshotEditor: ObservableObject {
     init(authorize: @escaping () -> Bool = {
         CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess()
     }, selectArea: @escaping () async throws -> CGImage? = ScreenCapture.selectArea,
-       defaults: UserDefaults = AppDefaults.store) {
+       defaults: UserDefaults = AppDefaults.store, pasteboard: NSPasteboard = .general) {
         self.authorize = authorize
         self.selectArea = selectArea
         self.defaults = defaults
+        self.pasteboard = pasteboard
         if let path = defaults.string(forKey: folderKey), path.hasPrefix("/") {
             saveFolder = URL(fileURLWithPath: path, isDirectory: true)
         } else {
@@ -73,6 +78,7 @@ final class ScreenshotEditor: ObservableObject {
 
     func capture() {
         guard !busy, WindowPresenter.shared.window?.attachedSheet == nil, allowDiscard() else { return }
+        copied = false
         busy = true
         issue = nil
         Task {
@@ -96,6 +102,7 @@ final class ScreenshotEditor: ObservableObject {
                     }
                     return
                 }
+                cropSelection = nil
                 document = ScreenshotDocument(image: image)
             } catch {
                 issue = .capture
@@ -106,24 +113,65 @@ final class ScreenshotEditor: ObservableObject {
 
     func append(_ mark: PencilStroke) {
         guard !busy else { return }
+        copied = false
         document?.append(mark)
     }
 
-    func undo() { if !busy { document?.undo() } }
-    func redo() { if !busy { document?.redo() } }
+    func beginCrop() {
+        guard !busy, let document else { return }
+        copied = false
+        cropSelection = CGRect(origin: .zero, size: document.size)
+    }
+
+    func applyCrop() {
+        guard !busy, let rect = cropSelection else { return }
+        document?.crop(to: rect)
+        cropSelection = nil
+    }
+
+    func undo() { if !busy { copied = false; document?.undo() } }
+    func redo() { if !busy { copied = false; document?.redo() } }
+
+    func copy() {
+        guard let shot = document, !busy else { return }
+        busy = true
+        issue = nil
+        copyFeedback?.cancel()
+        copied = false
+        Task {
+            defer { busy = false }
+            do {
+                let data = try await Task.detached(priority: .userInitiated) {
+                    try shot.pngData()
+                }.value
+                let item = NSPasteboardItem()
+                guard item.setData(data, forType: .png) else { issue = .copy; return }
+                pasteboard.clearContents()
+                guard pasteboard.writeObjects([item]) else { issue = .copy; return }
+                copied = true
+                copyFeedback = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 1_800_000_000)
+                    if !Task.isCancelled { self?.copied = false }
+                }
+            } catch {
+                issue = .copy
+            }
+        }
+    }
 
     func clear() {
         guard !busy, allowDiscard() else { return }
+        cropSelection = nil
         document = nil
         issue = nil
     }
 
     func allowDiscard() -> Bool {
-        guard let document, document.savedURL == nil, !document.marks.isEmpty else { return true }
+        guard let document, document.savedURL == nil, document.canUndo else { return true }
         let loc = Localization.shared
         let alert = NSAlert()
-        alert.messageText = loc.t("Удалить снимок с пометками?", "Discard the marked-up screenshot?")
-        alert.informativeText = loc.t("Пометки ещё не сохранены. Чтобы сохранить их, вернитесь к снимку.",
+        alert.messageText = loc.t("Закрыть снимок без сохранения?", "Discard the edited screenshot?")
+        alert.informativeText = loc.t("Изменения ещё не сохранены в файл. Чтобы сохранить их, вернитесь к снимку.",
                                       "Your changes haven't been saved. Return to the screenshot to save them.")
         alert.addButton(withTitle: loc.t("К снимку", "Return to Screenshot"))
         alert.addButton(withTitle: loc.t("Удалить", "Discard")).hasDestructiveAction = true

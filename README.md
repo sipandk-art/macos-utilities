@@ -167,8 +167,12 @@ Mac-версию которого забросили в 2017 году.
    выбор, сохранив предыдущий снимок в редакторе.
 3. В открывшемся окне рисуйте красным карандашом. Есть три толщины линии,
    отмена **⌘Z** и повтор **⇧⌘Z**.
-4. Нажмите **«Сохранить»** или **⌘S**. PNG появится в выбранной папке
-   в исходном разрешении. Нажмите на имя файла, чтобы показать его в Finder.
+4. Чтобы убрать края, нажмите **«Обрезать»**. Тяните за любой из четырёх
+   углов или перемещайте рамку целиком. **Enter** применяет обрезку,
+   **Esc** отменяет выбор. Обрезку можно отменить и повторить, как штрих.
+5. **«Копировать»** или **⌘C** помещает готовое изображение с пометками
+   в буфер обмена без записи файла. **«Сохранить»** или **⌘S** записывает
+   тот же PNG в выбранную папку. Нажмите на имя файла, чтобы показать его в Finder.
 
 Глобальное сочетание **⌃⇧⌘S** (Control + Shift + Command + S) включается
 внизу раздела. По умолчанию оно выключено.
@@ -261,7 +265,7 @@ cd macos-utilities
 ```
 
 Нужен Xcode или Command Line Tools со Swift 5.9+. Результат —
-`build/MacOS Utilities.app` и `dist/MacOS-Utilities-1.9.1.dmg`.
+`build/MacOS Utilities.app` и `dist/MacOS-Utilities-1.10.0.dmg`.
 
 Скрипты работают и сами по себе, без приложения:
 
@@ -291,8 +295,8 @@ shortcut, surviving reboots), a Punto-Switcher-style fixer for text typed in the
 wrong layout (keystrokes are re-rendered through both layouts and checked against
 the macOS dictionary), a cleaner for stuck AirDrop share-sheet helper processes
 with a `sharingd` restart, a clipboard history in the menu bar (⌃⌘V, pins,
-password-manager copies skipped), a screenshot editor with a red pencil and
-one-click PNG export to a folder of your choice, and a keep-awake toggle built on IOKit power
+password-manager copies skipped), a screenshot editor with a red pencil, cropping
+and PNG export to the clipboard or a folder of your choice, and a keep-awake toggle built on IOKit power
 assertions that lets the display sleep while the system stays up and sends a
 tiny request to Google every 30 s so an idle VPN tunnel isn't dropped. Every fix is a
 commented bash script shipped inside the bundle and viewable from the UI before
