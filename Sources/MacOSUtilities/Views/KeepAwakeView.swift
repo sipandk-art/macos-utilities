@@ -21,15 +21,8 @@ struct KeepAwakeView: View {
                 tint: Tool.keepAwake.tint,
                 title: loc.t("Mac не уходит в сон", "Keeping the Mac awake"),
                 subtitle: loc.t(
-                    """
-                    Пока режим включён, Mac не засыпает и не теряет интернет — долгая \
-                    задача не оборвётся на середине. Экран при этом гаснет как обычно.
-                    """,
-                    """
-                    While this is on, your Mac won't fall asleep or lose its internet \
-                    connection, so a long task won't be cut off halfway. The screen still \
-                    turns off as usual.
-                    """)
+                    "При открытой крышке Mac продолжает работать, а экран остаётся включённым. Заставка откладывается, пока режим активен.",
+                    "With the lid open, your Mac stays awake, the display stays on and the idle screen saver is postponed.")
             ),
             script: nil,
             showScript: $showScript
@@ -112,11 +105,9 @@ struct KeepAwakeView: View {
                          hint: loc.t("Wi-Fi и VPN не рвутся при простое: раз в 30 с — короткий запрос к Google",
                                      "Wi-Fi and VPN don't drop while idle: a tiny request to Google every 30 s"))
 
-                CheckRow(title: loc.t("Экран гаснет через", "The screen turns off after"),
-                         value: displaySleepText,
-                         kind: .idle,
-                         hint: loc.t("не меняется — подсветка выключается как обычно",
-                                     "unchanged — the backlight goes off as usual"))
+                CheckRow(title: loc.t("Отключение экрана при простое", "Turn display off when idle"),
+                         value: keepAwake.isOn ? loc.t("приостановлено", "paused") : displaySleepText,
+                         kind: keepAwake.isOn ? .ok : .idle)
 
                 Divider()
 

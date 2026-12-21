@@ -269,14 +269,12 @@ AirDrop; launchd поднимает его обратно сам.
 
 ## Mac не уходит в сон
 
-Одна большая кнопка. Во включённом состоянии Mac не засыпает по бездействию
-и не рвёт сетевые соединения — долгая задача нейросети-агента или выгрузка
-не оборвутся на середине.
-
-Механизм — штатные power assertions IOKit, то же самое, что делает системная
-утилита `caffeinate`: `PreventUserIdleSystemSleep` и `NetworkClientActive`.
-Утверждение на дисплей сознательно не берётся, поэтому экран продолжает гаснуть
-по системному таймеру — подсветка не тратится впустую, машина остаётся в работе.
+При включённом режиме Mac и его экран остаются активными во время долгой задачи.
+Приложение запрашивает у macOS `PreventUserIdleSystemSleep`,
+`PreventUserIdleDisplaySleep` и `NetworkClientActive`. При выключении режима
+macOS снова применяет обычные таймеры сна. У заставки отдельный таймер.
+Пока сеанс разблокирован, утилита обновляет время активности каждые 30 секунд.
+Вручную заблокировать экран можно в любой момент (⌃⌘Q).
 
 Пока режим включён, раз в 30 секунд уходит короткий запрос к Google
 (`https://www.gstatic.com/generate_204`, пустой ответ). Mac при этом и так
@@ -350,9 +348,9 @@ wrong layout (keystrokes are re-rendered through both layouts and checked agains
 the macOS dictionary), a cleaner for stuck AirDrop share-sheet helper processes
 with a `sharingd` restart, a clipboard history in the menu bar (⌃⌘V, pins,
 password-manager copies skipped), a screenshot editor with a red pencil, cropping
-and PNG export to the clipboard or a folder of your choice, and a keep-awake toggle built on IOKit power
-assertions that lets the display sleep while the system stays up and sends a
-tiny request to Google every 30 s so an idle VPN tunnel isn't dropped. Every fix is a
+and PNG export to the clipboard or a folder of your choice, and a keep-awake toggle.
+The toggle keeps the Mac and display awake, postpones the idle screen saver and
+sends a tiny request to Google every 30 seconds to keep traffic flowing through the VPN. Every fix is a
 commented bash script shipped inside the bundle and viewable from the UI before
 you run it. No admin password is required except for the optional Wi-Fi restart.
 

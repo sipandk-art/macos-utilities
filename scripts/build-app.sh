@@ -29,7 +29,7 @@ PRODUCT="MacOSUtilities"          # имя цели в Package.swift и испо
 APP_NAME="MacOS Utilities"        # имя бандла и то, что видит пользователь
 FILE_STEM="MacOS-Utilities"       # имя файла DMG (без пробелов, чтобы ссылки не ломались)
 BUNDLE_ID="com.sipandk.macosutilities"
-VERSION="${VERSION:-1.11.2}"
+VERSION="${VERSION:-1.11.3}"
 BUILD="$PWD/build"
 if [ "${1:-}" = "--preview" ]; then BUILD="$BUILD/preview"; fi
 APP="$BUILD/$APP_NAME.app"

@@ -1,5 +1,6 @@
 import Foundation
 import IOKit.pwr_mgt
+import ScreenSaverActivity
 import SwiftUI
 
 enum AppInfo {
@@ -11,18 +12,7 @@ enum AppInfo {
 
 /// Держит Mac в рабочем состоянии, пока включён тумблер.
 ///
-/// Механизм — штатные power assertions IOKit, то же самое, что делает
-/// системная утилита `caffeinate`. Два утверждения:
-///
-///   PreventUserIdleSystemSleep — система не уходит в сон по бездействию;
-///   NetworkClientActive        — сетевые соединения не рвутся.
-///
-/// Утверждения на дисплей сознательно НЕ берутся: экран продолжает гаснуть
-/// по системному таймеру, машина при этом не засыпает. Так и было задумано —
-/// длинная задача не обрывается, а панель не жжёт подсветку впустую.
-///
-/// Плюс пинги (см. `NetworkPing`): Mac не спит, но VPN-туннель без трафика
-/// закрывают как неактивный — роутер, провайдер или сам сервер VPN.
+/// Для долгих интерактивных задач нужны оба запрета сна — системы и дисплея.
 @MainActor
 final class KeepAwake: ObservableObject {
 
@@ -32,9 +22,10 @@ final class KeepAwake: ObservableObject {
     @Published private(set) var displaySleepMinutes: Int?
 
     private var systemAssertion: IOPMAssertionID = 0
+    private var displayAssertion: IOPMAssertionID = 0
     private var networkAssertion: IOPMAssertionID = 0
-    private var pingTimer: Timer?
-    private var pingActivity: NSObjectProtocol?
+    private var activityTimer: Timer?
+    private var backgroundActivity: NSObjectProtocol?
     private let defaultsKey = "keepAwakeEnabled"
 
     private var didBootstrap = false
@@ -55,24 +46,25 @@ final class KeepAwake: ObservableObject {
 
     func enable() {
         guard !isOn else { return }
-        let name = "MacOS Utilities: не давать Mac уснуть" as CFString
+        let name = "MacOS Utilities Keep Awake" as CFString
         let level = IOPMAssertionLevel(kIOPMAssertionLevelOn)
-
-        var sys: IOPMAssertionID = 0
-        let sysOK = IOPMAssertionCreateWithName(
-            kIOPMAssertPreventUserIdleSystemSleep as CFString, level, name, &sys) == kIOReturnSuccess
-
-        var net: IOPMAssertionID = 0
-        let netOK = IOPMAssertionCreateWithName(
-            kIOPMAssertNetworkClientActive as CFString, level, name, &net) == kIOReturnSuccess
-
-        guard sysOK else {
-            if netOK { IOPMAssertionRelease(net) }
+        guard IOPMAssertionCreateWithName(
+            kIOPMAssertPreventUserIdleSystemSleep as CFString, level, name, &systemAssertion
+        ) == kIOReturnSuccess else { return }
+        guard IOPMAssertionCreateWithName(
+            kIOPMAssertPreventUserIdleDisplaySleep as CFString, level, name, &displayAssertion
+        ) == kIOReturnSuccess else {
+            IOPMAssertionRelease(systemAssertion)
+            systemAssertion = 0
             return
         }
-        systemAssertion = sys
-        networkAssertion = netOK ? net : 0
-        startPings()
+        var net: IOPMAssertionID = 0
+        if IOPMAssertionCreateWithName(
+            kIOPMAssertNetworkClientActive as CFString, level, name, &net
+        ) == kIOReturnSuccess {
+            networkAssertion = net
+        }
+        startBackgroundActivity()
         isOn = true
         AppDefaults.store.set(true, forKey: defaultsKey)
         refreshDisplaySleep()
@@ -80,29 +72,45 @@ final class KeepAwake: ObservableObject {
 
     func disable() {
         if systemAssertion != 0 { IOPMAssertionRelease(systemAssertion); systemAssertion = 0 }
+        if displayAssertion != 0 { IOPMAssertionRelease(displayAssertion); displayAssertion = 0 }
         if networkAssertion != 0 { IOPMAssertionRelease(networkAssertion); networkAssertion = 0 }
-        stopPings()
+        stopBackgroundActivity()
         isOn = false
         AppDefaults.store.set(false, forKey: defaultsKey)
     }
 
-    private func startPings() {
+    private func startBackgroundActivity() {
         // Окно закрыто — и macOS притормаживает фоновое приложение (App Nap):
         // таймер срабатывал бы раз в несколько минут, а не раз в 30 секунд.
-        pingActivity = ProcessInfo.processInfo.beginActivity(
+        backgroundActivity = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep,
             reason: "MacOS Utilities: не давать VPN простаивать")
-        NetworkPing.send()
-        pingTimer = Timer.scheduledTimer(withTimeInterval: NetworkPing.interval, repeats: true) { _ in
-            NetworkPing.send()
+        Self.refreshIdleTimers()
+        let timer = Timer(timeInterval: NetworkPing.interval, repeats: true) { _ in
+            Self.refreshIdleTimers()
         }
+        timer.fireDate = Date(timeIntervalSinceNow: NetworkPing.interval)
+        RunLoop.main.add(timer, forMode: .common)
+        activityTimer = timer
     }
 
-    private func stopPings() {
-        pingTimer?.invalidate()
-        pingTimer = nil
-        if let activity = pingActivity { ProcessInfo.processInfo.endActivity(activity) }
-        pingActivity = nil
+    private nonisolated static func refreshIdleTimers() {
+        NetworkPing.send()
+        // У заставки отдельный таймер. Запрет сна дисплея сам по себе
+        // не обновляет время последней активности. CoreServices обновляет его
+        // без отправки клавиш и перемещения указателя.
+        guard CGDisplayIsAsleep(CGMainDisplayID()) == 0,
+              let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session[kCGSessionOnConsoleKey as String] as? Bool == true,
+              session["CGSSessionScreenIsLocked"] as? Bool != true else { return }
+        postponeIdleScreenSaver()
+    }
+
+    private func stopBackgroundActivity() {
+        activityTimer?.invalidate()
+        activityTimer = nil
+        if let activity = backgroundActivity { ProcessInfo.processInfo.endActivity(activity) }
+        backgroundActivity = nil
     }
 
     /// Через сколько минут бездействия гаснет экран — читаем системную настройку,

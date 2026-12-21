@@ -5,7 +5,8 @@ let package = Package(
     name: "MacOSUtilities",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(name: "MacOSUtilities", path: "Sources/MacOSUtilities"),
+        .target(name: "ScreenSaverActivity", linkerSettings: [.linkedFramework("CoreServices")]),
+        .executableTarget(name: "MacOSUtilities", dependencies: ["ScreenSaverActivity"], path: "Sources/MacOSUtilities"),
         .testTarget(name: "MacOSUtilitiesTests", dependencies: ["MacOSUtilities"])
     ]
 )
