@@ -6,21 +6,21 @@ final class UsageTests: XCTestCase {
     var prefs = UsagePreferences(notifications: true)
     var tracker = UsageTracker()
 
-    func record(_ used: Double, _ seconds: Double, integer: Bool = false,
-                reset: Double = 20000) -> UsageEvent? {
+    func record(_ used: Double, _ seconds: Double, reset: Double = 20000) -> UsageEvent? {
         let limit = UsageLimit(minutes: 10080, used: used, reset: now.addingTimeInterval(reset))
-        return tracker.record(limit, at: now.addingTimeInterval(seconds), integerOnly: integer, preferences: prefs)
+        return tracker.record(limit, at: now.addingTimeInterval(seconds), preferences: prefs)
     }
 
     func testDefaultSpikeAndPrecision() {
         XCTAssertEqual(prefs.threshold, 1)
         XCTAssertEqual(prefs.interval, 5)
+        XCTAssertNil(record(22, -60))
         XCTAssertNil(record(22.49, 0))
         XCTAssertNil(record(22.51, 60)) // округление изменилось, разница 0,02
         XCTAssertNil(record(23.48, 180))
         let event = record(23.49, 300)
         XCTAssertEqual(event?.increase, 1)
-        XCTAssertEqual(event?.possible, false)
+        XCTAssertEqual(event?.seconds, 300)
         XCTAssertNil(record(24.6, 360))
     }
 
@@ -35,14 +35,31 @@ final class UsageTests: XCTestCase {
         XCTAssertEqual(record(0, 360, reset: 30000)?.level, .green)
     }
 
-    func testRoundedAlertAndConfirmation() {
-        XCTAssertNil(record(87, 0, integer: true))
-        XCTAssertEqual(record(88, 60, integer: true)?.possible, true)
-        XCTAssertEqual(record(89, 120, integer: true)?.possible, false)
-        let event = record(91, 180, integer: true)
+    func testSlowSingleStepsDoNotTriggerEvenWithMinutePolling() {
+        XCTAssertNil(record(39, 0))
+        XCTAssertNil(record(40, 60))
+        for minute in 2...60 {
+            XCTAssertNil(record(40, Double(minute * 60)))
+        }
+        XCTAssertNil(record(41, 3660))
+        XCTAssertNil(record(41, 3720))
+        let event = record(42, 3780)
+        XCTAssertEqual(event?.increase, 1)
+        XCTAssertEqual(event?.seconds, 120)
+    }
+
+    func testFirstIncreaseJustStartsTimingAndCooldownDoesNotHideColorChanges() {
+        XCTAssertNil(record(87, 0))
+        XCTAssertNil(record(88, 60))
+        XCTAssertEqual(record(89, 120)?.increase, 1)
+        let event = record(91, 180)
         XCTAssertEqual(event?.level, .red)
         XCTAssertNil(event?.increase)
         XCTAssertNil(record(91, 220))
+        XCTAssertNil(record(92, 360))
+        let next = record(93, 420)
+        XCTAssertEqual(next?.increase, 1)
+        XCTAssertEqual(next?.seconds, 60)
     }
 
     func testCustomThresholdMissingSamplesAndResets() {
@@ -55,10 +72,13 @@ final class UsageTests: XCTestCase {
         XCTAssertNil(record(16, 600))
         XCTAssertNil(record(20, 660, reset: 21000))
         XCTAssertNil(record(25, 660, reset: 21000))
+        XCTAssertNil(record(25, 720, reset: 21000))
+        XCTAssertEqual(record(28, 780, reset: 21000)?.increase, 3)
         XCTAssertNil(record(30, 670, reset: 666))
     }
 
     func testSingleEventWhenBothTriggersFire() {
+        XCTAssertNil(record(87, -60))
         XCTAssertNil(record(88, 0))
         let alert = record(92, 60)
         XCTAssertEqual(alert?.level, .red)
@@ -66,11 +86,40 @@ final class UsageTests: XCTestCase {
     }
 
     func testSparseUpdatesWithinFiveMinutes() {
+        XCTAssertNil(record(46, -60))
         XCTAssertNil(record(47, 0))
         let alert = record(48, 240)
         XCTAssertEqual(alert?.increase, 1)
         XCTAssertEqual(alert?.seconds, 240)
         XCTAssertNil(record(51, 541))
+    }
+
+    func testFlatPollsCannotShortenTimeBetweenChanges() {
+        XCTAssertNil(record(10, 0))
+        XCTAssertNil(record(11, 60))
+        XCTAssertNil(record(11, 180))
+        XCTAssertNil(record(11, 360))
+        XCTAssertNil(record(12, 361))
+        XCTAssertNil(record(12, 481))
+        XCTAssertEqual(record(13, 661)?.seconds, 300)
+    }
+
+    func testDecreaseStartsNewObservationAndIgnoresOldSamples() {
+        XCTAssertNil(record(30, 0))
+        XCTAssertNil(record(31, 60))
+        XCTAssertNil(record(29, 120))
+        XCTAssertNil(record(30, 180))
+        XCTAssertNil(record(31, 180))
+        XCTAssertNil(record(35, 150))
+        XCTAssertEqual(record(31, 240)?.seconds, 60)
+    }
+
+    func testFirstTransitionStillNotifiesAboutColor() {
+        XCTAssertNil(record(69, 0))
+        let alert = record(70, 60)
+        XCTAssertEqual(alert?.level, .orange)
+        XCTAssertNil(alert?.increase)
+        XCTAssertEqual(record(72, 120)?.increase, 2)
     }
 
     func testDisabledAndChangesOnly() {
@@ -112,6 +161,44 @@ final class UsageTests: XCTestCase {
                                           profile: UsageAccount(.openAI), at: now)
         XCTAssertEqual(parsed.sections.map(\.name), ["ChatGPT + Codex"])
         XCTAssertNil(parsed.sections[0].limits[0].reset)
+    }
+
+    func testSettingsOnlyShowsActualQuotaRows() throws {
+        let account = CodexUsage.IdentityResponse(account: .init(type: "chatgpt", email: "u@example.com", planType: "pro"))
+        let data = Data(#"{"rateLimits":{"limitId":"codex","primary":{"windowDurationMins":10080,"usedPercent":29}},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"windowDurationMins":10080,"usedPercent":29}}}}"#.utf8)
+        let response = try JSONDecoder().decode(CodexUsage.Response.self, from: data)
+        let reading = try CodexUsage.parse(account, response, profile: UsageAccount(.openAI), at: now)
+        XCTAssertEqual(reading.sections.count, 1)
+        let section = try XCTUnwrap(reading.sections.first)
+        XCTAssertEqual(section.limits.map { section.settingsPeriod(for: $0, ru: true) }, ["Неделя"])
+        XCTAssertEqual(section.limits.map { section.settingsPeriod(for: $0, ru: false) }, ["Week"])
+    }
+
+    func testMonthlyQuotaLabelIsExplicitAndOnlyInSettings() throws {
+        let data = Data(#"{"rateLimitsByLimitId":{"codex":{"limitName":"Monthly quota","primary":{"windowDurationMins":10080,"usedPercent":45},"secondary":{"windowDurationMins":43200,"usedPercent":17,"resetsAt":1900000000}}}}"#.utf8)
+        let response = try JSONDecoder().decode(CodexUsage.Response.self, from: data)
+        let account = CodexUsage.IdentityResponse(account: .init(type: "chatgpt", email: "u@example.com", planType: "team"))
+        let reading = try CodexUsage.parse(account, response, profile: UsageAccount(.openAI), at: now)
+        let section = try XCTUnwrap(reading.sections.first)
+        XCTAssertEqual(section.limits.map { section.settingsPeriod(for: $0, ru: true) }, ["Неделя", "Месяц"])
+        XCTAssertEqual(section.limits.map { section.settingsPeriod(for: $0, ru: false) }, ["Week", "Month"])
+        let monthly = try XCTUnwrap(section.limits.last)
+        XCTAssertEqual(monthly.displayedRemaining, 83)
+        XCTAssertEqual(monthly.period(true), "30 д")
+        let rolling = UsageSection(id: "account/codex", name: "Codex", login: "", plan: "",
+                                   limits: [monthly], updated: now)
+        XCTAssertEqual(rolling.settingsPeriod(for: monthly, ru: true), "30 д")
+    }
+
+    func testExplicitMonthlyIdentifierWithNoReportedDuration() {
+        let limit = UsageLimit(minutes: nil, used: 61, reset: nil)
+        let section = UsageSection(id: "account/codex_monthly", name: "Codex", login: "", plan: "",
+                                   limits: [limit], updated: now)
+        XCTAssertEqual(section.settingsPeriod(for: limit, ru: true), "Месяц")
+        XCTAssertEqual(section.settingsPeriod(for: limit, ru: false), "Month")
+        let localized = UsageSection(id: "account/codex", name: "Месячная квота", login: "", plan: "",
+                                     limits: [limit], updated: now)
+        XCTAssertEqual(localized.settingsPeriod(for: limit, ru: false), "Month")
     }
 
     func testClaudeWhitelistsFieldsAndPreservesPrecision() throws {

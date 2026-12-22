@@ -21,6 +21,7 @@ extension UsageLevel {
 struct UsageColumns: View {
     let ru: Bool
     var limit: UsageLimit?
+    var periodTitle: String?
     var now: Date = Date()
     @Environment(\.colorScheme) private var scheme
 
@@ -28,7 +29,7 @@ struct UsageColumns: View {
         HStack(spacing: 6) {
             if let limit {
                 let expired = limit.isExpired(at: now)
-                Text(limit.period(ru)).frame(width: 46, alignment: .leading)
+                Text(periodTitle ?? limit.period(ru)).frame(width: 46, alignment: .leading)
                 Text(expired ? "—" : "\(limit.displayedUsed)%")
                     .foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
                 GeometryReader { geo in

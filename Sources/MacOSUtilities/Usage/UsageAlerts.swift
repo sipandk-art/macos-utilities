@@ -12,56 +12,53 @@ struct UsageEvent: Equatable {
     let level: UsageLevel?
     let increase: Double?
     let seconds: TimeInterval
-    let possible: Bool
 }
 
-/// Сравниваем только фактические замеры одного периода в заданном интервале.
+/// Отдельный экземпляр для каждого аккаунта, сервиса и периода.
 struct UsageTracker {
     private struct Sample {
         let time: Date
         let limit: UsageLimit
     }
-    private var samples: [Sample] = []
+    private var latest: Sample?
+    private var transitions: [Sample] = []
     private var lastSpike: Date?
-    private var lastWasPossible = false
 
-    mutating func record(_ limit: UsageLimit, at now: Date, integerOnly: Bool,
+    mutating func record(_ limit: UsageLimit, at now: Date,
                          preferences p: UsagePreferences) -> UsageEvent? {
         guard p.notifications, !limit.isExpired(at: now) else { return nil }
-        guard let previous = samples.last else {
-            samples = [Sample(time: now, limit: limit)]
+        let current = Sample(time: now, limit: limit)
+        guard let previous = latest else {
+            latest = current
             return nil
         }
         guard now > previous.time else { return nil }
+        latest = current
+
         let newPeriod = previous.limit.reset != limit.reset || previous.limit.minutes != limit.minutes
         let changed = p.changes && previous.limit.level != limit.level
-        let span = TimeInterval(p.interval * 60)
-        if newPeriod || previous.limit.used > limit.used || now.timeIntervalSince(previous.time) > span {
-            samples.removeAll()
-            lastSpike = nil
-        }
-        samples.removeAll { now.timeIntervalSince($0.time) > span }
-        samples.append(Sample(time: now, limit: limit))
-
         var increase: Double?
         var seconds: TimeInterval = 0
-        var possible = false
-        if p.spikes, let first = samples.first, limit.used > previous.limit.used {
-            let delta = limit.used - first.limit.used
-            // С целочисленной шкалой 47 → 48 может быть просто переходом
-            // через границу округления. Второй шаг уже подтверждает расход.
-            let uncertain = integerOnly && delta < Double(p.threshold + 1)
-            let cooledDown = lastSpike.map { now.timeIntervalSince($0) >= span } ?? true
-            if delta + 1e-8 >= Double(p.threshold), cooledDown || (lastWasPossible && !uncertain) {
-                increase = delta
-                seconds = now.timeIntervalSince(first.time)
-                possible = uncertain
+        if newPeriod || limit.used < previous.limit.used || !p.spikes {
+            transitions.removeAll()
+            lastSpike = nil
+        } else if limit.used > previous.limit.used {
+            // Повторные замеры одного значения не сдвигают начало отсчёта.
+            // Первый рост только задаёт точку отсчёта для следующего.
+            let span = TimeInterval(p.interval * 60)
+            transitions.removeAll { now.timeIntervalSince($0.time) > span }
+            // Для порога в несколько пунктов учитываем несколько переходов.
+            // Берём ближайший, от которого уже набрался заданный прирост.
+            if lastSpike.map({ now.timeIntervalSince($0) >= span }) ?? true,
+               let start = transitions.last(where: { limit.used - $0.limit.used + 1e-8 >= Double(p.threshold) }) {
+                increase = limit.used - start.limit.used
+                seconds = now.timeIntervalSince(start.time)
                 lastSpike = now
-                lastWasPossible = possible
             }
+            transitions.append(current)
         }
         guard changed || increase != nil else { return nil }
         return UsageEvent(level: changed ? limit.level : nil, increase: increase,
-                          seconds: seconds, possible: possible)
+                          seconds: seconds)
     }
 }

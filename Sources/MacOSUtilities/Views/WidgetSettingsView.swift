@@ -1,5 +1,27 @@
 import SwiftUI
 
+extension UsageSection {
+    /// Только для таблицы в приложении. Интервал в 30 дней сам по себе
+    /// не означает, что квота сбрасывается в конце месяца подписки.
+    func settingsPeriod(for limit: UsageLimit, ru: Bool) -> String {
+        let fallback = limit.period(ru)
+        if let minutes = limit.minutes {
+            guard (28 * 1440 ... 31 * 1440).contains(minutes) else { return fallback }
+        } else if limits.count != 1 {
+            return fallback
+        }
+
+        // У одной секции может быть несколько окон. Название и идентификатор
+        // квоты относятся ко всей секции, поэтому не меняем подписи коротких окон.
+        let key = id.split(separator: "/", maxSplits: 1).last.map(String.init) ?? ""
+        let words = (name + " " + key).lowercased().split { !$0.isLetter }
+        let monthlyTerms: Set<Substring> = ["month", "monthly", "месяц", "месячный", "месячная",
+                                             "ежемесячный", "ежемесячная"]
+        guard !monthlyTerms.isDisjoint(with: words) else { return fallback }
+        return ru ? "Месяц" : "Month"
+    }
+}
+
 struct WidgetSettingsView: View {
     @ObservedObject var monitor: UsageMonitor
     @EnvironmentObject private var loc: Localization
@@ -140,7 +162,8 @@ struct WidgetSettingsView: View {
                 }
                 UsageColumns(ru: ru)
                 ForEach(section.limits.indices, id: \.self) { i in
-                    UsageColumns(ru: ru, limit: section.limits[i])
+                    let limit = section.limits[i]
+                    UsageColumns(ru: ru, limit: limit, periodTitle: section.settingsPeriod(for: limit, ru: ru))
                 }
             }
             if let issue = monitor.issues[account.id] {
@@ -188,8 +211,8 @@ struct WidgetSettingsView: View {
                 }
             }
             .disabled(!monitor.preferences.spikes)
-            Text(loc.t("Если сервис округляет проценты, первый скачок может быть неточным. Отметим его как возможный.",
-                       "With whole percentages the first increase may be rounding. We’ll mark it as a possible spike."))
+            Text(loc.t("Первый рост расхода запускает отсчёт. Уведомление придёт, если за выбранный интервал расход вырастет ещё на величину порога. После сброса отсчёт начнётся заново.",
+                       "The first increase starts the clock. You’ll get an alert if usage rises by the threshold again within the selected interval. Tracking starts over when the limit resets."))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

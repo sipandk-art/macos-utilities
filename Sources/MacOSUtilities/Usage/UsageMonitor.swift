@@ -212,10 +212,10 @@ final class UsageMonitor: NSObject, ObservableObject, UNUserNotificationCenterDe
         let account = reading.account
         sections.removeAll { $0.id.hasPrefix("\(account.id)/") }
         sections.append(contentsOf: reading.sections)
-        evaluate(reading.sections, for: account)
+        evaluate(reading.sections)
     }
 
-    private func evaluate(_ values: [UsageSection], for account: UsageAccount) {
+    private func evaluate(_ values: [UsageSection]) {
         guard preferences.notifications else { return }
         let now = Date()
         for section in values {
@@ -225,7 +225,7 @@ final class UsageMonitor: NSObject, ObservableObject, UNUserNotificationCenterDe
                 guard !limit.isExpired(at: now) else { continue }
                 let key = section.id + "/" + (limit.minutes.map(String.init) ?? "slot\(index)")
                 if let event = trackers[key, default: UsageTracker()].record(
-                    limit, at: date, integerOnly: account.provider == .openAI, preferences: preferences
+                    limit, at: date, preferences: preferences
                 ) {
                     notify(section, limit: limit, event: event)
                 }
@@ -249,9 +249,7 @@ final class UsageMonitor: NSObject, ObservableObject, UNUserNotificationCenterDe
     }
 
     private func seedAlerts() {
-        for account in accounts {
-            evaluate(rows(for: account), for: account)
-        }
+        evaluate(sections)
     }
 
     private func notify(_ section: UsageSection, limit: UsageLimit, event: UsageEvent) {
@@ -262,8 +260,7 @@ final class UsageMonitor: NSObject, ObservableObject, UNUserNotificationCenterDe
         if event.level == .red {
             title = loc.t("Осталось \(limit.displayedRemaining)%", "\(limit.displayedRemaining)% left")
         } else if event.increase != nil {
-            title = event.possible ? loc.t("Возможен резкий расход", "Possible usage spike")
-                                   : loc.t("Резкий расход", "Usage spike")
+            title = loc.t("Резкий расход", "Usage spike")
         } else {
             title = event.level == .green ? loc.t("Лимит восстановлен", "Limit restored")
                                          : loc.t("Осталось \(limit.displayedRemaining)%", "\(limit.displayedRemaining)% left")
